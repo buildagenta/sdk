@@ -192,6 +192,45 @@ function Chat({ agentId, threadId }: { agentId: string; threadId: string }) {
 
 Call it again with the same value and a `rationale` to add what the user writes afterwards.
 
+## Write approvals
+
+When the agent wants to make a write in a chat, such as creating a record or sending an
+email, its run pauses until the user answers "Approve", "Reject" or "Allow all". Allow all
+lasts for the rest of the conversation, and any other message rejects the writes.
+`useAgentaApproval` reads the writes and sends the answer. Render it in place of the
+agent's `AGENTA_APPROVAL_TOOL_NAME` tool call:
+
+```tsx
+import {
+    AGENTA_APPROVAL_ANSWERS,
+    AGENTA_APPROVAL_TOOL_NAME,
+    useAgentaApproval,
+} from "@buildagenta/react";
+
+function Approval({ toolCallId, args }: { toolCallId: string; args: unknown }) {
+    const { writes, waiting, answer } = useAgentaApproval(toolCallId, args);
+
+    return (
+        <div>
+            {writes.map((write) => (
+                <pre key={write.tool}>{`${write.tool} ${JSON.stringify(write.args)}`}</pre>
+            ))}
+            {waiting &&
+                AGENTA_APPROVAL_ANSWERS.map((word) => (
+                    <button key={word} type="button" onClick={() => void answer(word)}>
+                        {word}
+                    </button>
+                ))}
+        </div>
+    );
+}
+
+<CopilotKitProvider
+    {...copilotKitProps}
+    renderToolCalls={[{ name: AGENTA_APPROVAL_TOOL_NAME, render: Approval }]}
+/>;
+```
+
 ## Scheduled chats
 
 `useAgentaSchedules` lists and manages messages Agenta sends the agent on the user's
