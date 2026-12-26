@@ -10,7 +10,7 @@ import { useAgenta } from "./provider.js";
 // The call a run that wants to write pauses on, and the answers it waits for. Keep in
 // sync with a2anet-agent-run's `approvals.py`.
 export const AGENTA_APPROVAL_TOOL_NAME = "adk_request_confirmation";
-export const AGENTA_APPROVAL_ANSWERS = ["Approve", "Reject", "Allow all"] as const;
+export const AGENTA_APPROVAL_ANSWERS = ["Approve", "Approve all", "Reject"] as const;
 
 /** One of the three answers to a write approval. */
 export type AgentaApprovalAnswer = (typeof AGENTA_APPROVAL_ANSWERS)[number];

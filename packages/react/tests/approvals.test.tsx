@@ -103,11 +103,11 @@ describe("useAgentaApproval", () => {
         await waitFor(() => expect(approval?.waiting).toBe(true));
         expect(approval?.writes).toEqual(writes);
 
-        await act(() => approval?.answer("Allow all"));
+        await act(() => approval?.answer("Approve all"));
 
         expect(approval?.waiting).toBe(false);
         const messages = (sent[0] as { messages: Array<{ role: string; content: unknown }> })
             .messages;
-        expect(messages.at(-1)).toMatchObject({ role: "user", content: "Allow all" });
+        expect(messages.at(-1)).toMatchObject({ role: "user", content: "Approve all" });
     });
 });
