@@ -21,20 +21,23 @@ const originalFetch = globalThis.fetch;
 let agent: AgentaAgent | null = null;
 let approvals: AgentaApproval[] = [];
 
-// The arguments ADK's confirmation call carries for a code block's writes.
-const parameters = (tool: string) => ({
+// The arguments ADK's confirmation call carries for a code block's changes.
+const parameters = (tool: string, approveAll: boolean) => ({
     originalFunctionCall: { id: "call-1", name: "execute_code", args: {} },
     toolConfirmation: {
-        hint: "Approve these writes?",
-        payload: { writes: [{ tool, args: { title: "Fix login" } }] },
+        hint: "Approve this change?",
+        payload: {
+            writes: [{ tool, args: { title: "Fix login" }, summary: `Runs ${tool}.` }],
+            approveAll,
+        },
     },
 });
 
 function Probe(): ReactNode {
     agent = useAgenta().agent;
     approvals = [
-        useAgentaApproval("confirm-1", parameters("create_issue")),
-        useAgentaApproval("confirm-2", parameters("create_task")),
+        useAgentaApproval("confirm-1", parameters("create_issue", true)),
+        useAgentaApproval("confirm-2", parameters("delete_task", false)),
     ];
     return null;
 }
@@ -112,11 +115,18 @@ afterEach(() => {
 });
 
 describe("useAgentaApproval", () => {
-    test("shows the writes, and resumes once every approval is answered", async () => {
+    test("shows the changes, and resumes once every approval is answered", async () => {
         const resumes = await ask();
         expect(approvals[0]?.writes).toEqual([
-            { tool: "create_issue", args: { title: "Fix login" } },
+            { tool: "create_issue", args: { title: "Fix login" }, summary: "Runs create_issue." },
         ]);
+        expect(approvals[0]?.answers).toEqual([
+            "Approve",
+            "Reject",
+            "Approve all for this session",
+        ]);
+        // Every change it lists always needs approval, so there's no session to approve.
+        expect(approvals[1]?.answers).toEqual(["Approve", "Reject"]);
 
         await act(() => approvals[0]?.answer("Approve"));
         expect(waiting()).toEqual([false, true]);
@@ -133,7 +143,7 @@ describe("useAgentaApproval", () => {
     test("approves every waiting approval for the session", async () => {
         const resumes = await ask();
 
-        await act(() => approvals[1]?.answer("Approve all for this session"));
+        await act(() => approvals[0]?.answer("Approve all for this session"));
 
         const payload = { confirmed: true, payload: { approveAll: true } };
         expect(resumes[1]).toEqual([
@@ -142,7 +152,7 @@ describe("useAgentaApproval", () => {
         ]);
     });
 
-    test("cancels the writes when the person sends a new message", async () => {
+    test("cancels the changes when the person sends a new message", async () => {
         const resumes = await ask();
 
         await say("Use the other repo");

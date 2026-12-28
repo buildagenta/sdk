@@ -11,7 +11,6 @@
  */
 
 import {
-    AGENTA_APPROVAL_ANSWERS,
     AGENTA_APPROVAL_TOOL_NAME,
     type AgentaCredentials,
     AgentaProvider,
@@ -26,22 +25,22 @@ import { type ReactElement, type ReactNode, useCallback } from "react";
 /** The `POST /api/token` endpoint from `server/agent-token.ts`. */
 const TOKEN_URL = "/api/token";
 
-/** The writes the agent is waiting on the user to approve, in place of its tool call. */
+/** The changes the agent is waiting on the user to approve, in place of its tool call. */
 function Approval({ toolCallId, args }: { toolCallId: string; args: unknown }): ReactElement {
-    const { writes, waiting, answer } = useAgentaApproval(toolCallId, args);
+    const { writes, answers, waiting, answer } = useAgentaApproval(toolCallId, args);
 
     return (
         <div className="approval">
-            <p>{writes.length === 1 ? "Approve this write?" : "Approve these writes?"}</p>
+            <p>{writes.length === 1 ? "Approve this change?" : "Approve these changes?"}</p>
             {writes.map((write, index) => (
                 <details key={`${index}-${write.tool}`}>
-                    <summary>{`${index + 1}. ${write.tool}`}</summary>
-                    <pre>{JSON.stringify(write.args, null, 2)}</pre>
+                    <summary>{write.summary}</summary>
+                    <pre>{`${write.tool} ${JSON.stringify(write.args, null, 2)}`}</pre>
                 </details>
             ))}
             {waiting && (
                 <div className="actions">
-                    {AGENTA_APPROVAL_ANSWERS.map((word) => (
+                    {answers.map((word) => (
                         <button
                             key={word}
                             type="button"
