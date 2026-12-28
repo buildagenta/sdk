@@ -8,7 +8,6 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 import {
-    AGENTA_APPROVAL_TOOL_NAME,
     type AgentaAgent,
     type AgentaApproval,
     AgentaProvider,
@@ -20,19 +19,23 @@ import {
 const originalFetch = globalThis.fetch;
 
 let agent: AgentaAgent | null = null;
-let approval: AgentaApproval | undefined;
-
-const writes = [{ tool: "create_issue", args: { title: "Fix login" } }];
+let approvals: AgentaApproval[] = [];
 
 // The arguments ADK's confirmation call carries for a code block's writes.
-const parameters = {
+const parameters = (tool: string) => ({
     originalFunctionCall: { id: "call-1", name: "execute_code", args: {} },
-    toolConfirmation: { hint: "Approve these writes?", payload: { writes } },
-};
+    toolConfirmation: {
+        hint: "Approve these writes?",
+        payload: { writes: [{ tool, args: { title: "Fix login" } }] },
+    },
+});
 
 function Probe(): ReactNode {
     agent = useAgenta().agent;
-    approval = useAgentaApproval("confirm-1", parameters);
+    approvals = [
+        useAgentaApproval("confirm-1", parameters("create_issue")),
+        useAgentaApproval("confirm-2", parameters("create_task")),
+    ];
     return null;
 }
 
@@ -46,68 +49,108 @@ function CopilotBridge(): ReactNode {
     );
 }
 
+/** Mounts an agent whose first run ends waiting on two approvals, and returns each run's `resume`. */
+async function ask(): Promise<unknown[]> {
+    const resumes: unknown[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith("/info")) {
+            return Response.json({ version: "1.0.0", agents: {} });
+        }
+        const { threadId, runId, resume } = JSON.parse(String(init?.body));
+        resumes.push(resume);
+        const interrupts = ["confirm-1", "confirm-2"].map((id) => ({
+            id,
+            reason: "confirmation",
+        }));
+        const events = [
+            { type: "RUN_STARTED", threadId, runId },
+            {
+                type: "RUN_FINISHED",
+                threadId,
+                runId,
+                ...(resumes.length === 1 && { outcome: { type: "interrupt", interrupts } }),
+            },
+        ];
+        return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+            headers: { "Content-Type": "text/event-stream" },
+        });
+    }) as typeof globalThis.fetch;
+    render(
+        <AgentaProvider
+            getCredentials={() =>
+                Promise.resolve({
+                    token: "customer-token",
+                    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+                    agentId: "agent-1",
+                })
+            }
+            runtimeUrl="https://runtime.buildagenta.test"
+        >
+            <CopilotBridge />
+        </AgentaProvider>,
+    );
+    await waitFor(() => expect(agent).not.toBeNull());
+    await say("File the bug");
+    await waitFor(() => expect(waiting()).toEqual([true, true]));
+    return resumes;
+}
+
+async function say(content: string): Promise<void> {
+    await act(async () => {
+        agent?.addMessage({ id: crypto.randomUUID(), role: "user", content });
+        await agent?.runAgent();
+    });
+}
+
+const waiting = (): boolean[] => approvals.map((approval) => approval.waiting);
+
 afterEach(() => {
     cleanup();
     globalThis.fetch = originalFetch;
     agent = null;
-    approval = undefined;
+    approvals = [];
 });
 
 describe("useAgentaApproval", () => {
-    test("shows the writes, and answers with the word a person could type", async () => {
-        const sent: unknown[] = [];
-        globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-            const url = String(input);
-            if (url.endsWith("/info")) return Response.json({ version: "1.0.0", agents: {} });
-            sent.push(JSON.parse(String(init?.body)));
-            const events = [
-                { type: "RUN_STARTED", threadId: "thread-1", runId: "run-2" },
-                { type: "RUN_FINISHED", threadId: "thread-1", runId: "run-2" },
-            ];
-            return new Response(
-                events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
-                { headers: { "Content-Type": "text/event-stream" } },
-            );
-        }) as typeof globalThis.fetch;
-        render(
-            <AgentaProvider
-                getCredentials={() =>
-                    Promise.resolve({
-                        token: "customer-token",
-                        expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-                        agentId: "agent-1",
-                    })
-                }
-                runtimeUrl="https://runtime.buildagenta.test"
-            >
-                <CopilotBridge />
-            </AgentaProvider>,
-        );
-        await waitFor(() => expect(agent).not.toBeNull());
-        act(() => {
-            agent?.addMessage({
-                id: "message-1",
-                role: "assistant",
-                toolCalls: [
-                    {
-                        id: "confirm-1",
-                        type: "function",
-                        function: {
-                            name: AGENTA_APPROVAL_TOOL_NAME,
-                            arguments: JSON.stringify(parameters),
-                        },
-                    },
-                ],
-            });
-        });
-        await waitFor(() => expect(approval?.waiting).toBe(true));
-        expect(approval?.writes).toEqual(writes);
+    test("shows the writes, and resumes once every approval is answered", async () => {
+        const resumes = await ask();
+        expect(approvals[0]?.writes).toEqual([
+            { tool: "create_issue", args: { title: "Fix login" } },
+        ]);
 
-        await act(() => approval?.answer("Approve all"));
+        await act(() => approvals[0]?.answer("Approve"));
+        expect(waiting()).toEqual([false, true]);
+        expect(resumes).toHaveLength(1);
 
-        expect(approval?.waiting).toBe(false);
-        const messages = (sent[0] as { messages: Array<{ role: string; content: unknown }> })
-            .messages;
-        expect(messages.at(-1)).toMatchObject({ role: "user", content: "Approve all" });
+        await act(() => approvals[1]?.answer("Reject"));
+        expect(waiting()).toEqual([false, false]);
+        expect(resumes[1]).toEqual([
+            { interruptId: "confirm-1", status: "resolved", payload: { confirmed: true } },
+            { interruptId: "confirm-2", status: "resolved", payload: { confirmed: false } },
+        ]);
+    });
+
+    test("approves every waiting approval for the session", async () => {
+        const resumes = await ask();
+
+        await act(() => approvals[1]?.answer("Approve all for this session"));
+
+        const payload = { confirmed: true, payload: { approveAll: true } };
+        expect(resumes[1]).toEqual([
+            { interruptId: "confirm-1", status: "resolved", payload },
+            { interruptId: "confirm-2", status: "resolved", payload },
+        ]);
+    });
+
+    test("cancels the writes when the person sends a new message", async () => {
+        const resumes = await ask();
+
+        await say("Use the other repo");
+
+        expect(waiting()).toEqual([false, false]);
+        expect(resumes[1]).toEqual([
+            { interruptId: "confirm-1", status: "cancelled" },
+            { interruptId: "confirm-2", status: "cancelled" },
+        ]);
     });
 });

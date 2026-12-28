@@ -195,10 +195,10 @@ Call it again with the same value and a `rationale` to add what the user writes 
 ## Write approvals
 
 When the agent wants to make a write in a chat, such as creating a record or sending an
-email, its run pauses until the user answers "Approve", "Approve all" or "Reject".
-Approve all lasts for the rest of the conversation, and any other message rejects the writes.
-`useAgentaApproval` reads the writes and sends the answer. Render it in place of the
-agent's `AGENTA_APPROVAL_TOOL_NAME` tool call:
+email, its run ends with an AG-UI interrupt until the user answers "Approve", "Reject" or
+"Approve all for this session". A new message cancels the writes. `useAgentaApproval` reads
+the writes and sends the answer. Render it in place of the agent's
+`AGENTA_APPROVAL_TOOL_NAME` tool call:
 
 ```tsx
 import {

@@ -34,10 +34,10 @@ function Approval({ toolCallId, args }: { toolCallId: string; args: unknown }): 
         <div className="approval">
             <p>{writes.length === 1 ? "Approve this write?" : "Approve these writes?"}</p>
             {writes.map((write, index) => (
-                <div key={`${index}-${write.tool}`}>
-                    <strong>{`${index + 1}. ${write.tool}`}</strong>
+                <details key={`${index}-${write.tool}`}>
+                    <summary>{`${index + 1}. ${write.tool}`}</summary>
                     <pre>{JSON.stringify(write.args, null, 2)}</pre>
-                </div>
+                </details>
             ))}
             {waiting && (
                 <div className="actions">

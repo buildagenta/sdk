@@ -10,6 +10,7 @@ import {
     HttpAgent,
     type HttpAgentConfig,
     type Message,
+    type ResumeEntry,
     type RunAgentInput,
     type RunStartedEvent,
     runHttpRequest,
@@ -94,6 +95,29 @@ export class AgentaAgent extends HttpAgent {
         super.setMessages(messages);
         if (!this.threadId || messages.length === 0) return;
         this.cacheMessages(this.threadId, this.messages);
+    }
+
+    /**
+     * Run the agent, answering each interrupt the last run ended with.
+     *
+     * The answer is the interrupt's tool result; without one, a new message cancels it.
+     */
+    override runAgent(
+        ...[parameters, ...rest]: Parameters<HttpAgent["runAgent"]>
+    ): ReturnType<HttpAgent["runAgent"]> {
+        const resume = this.pendingInterrupts.map(({ id }): ResumeEntry => {
+            const result = this.messages.find(
+                (message) => message.role === "tool" && message.toolCallId === id,
+            );
+            return result
+                ? {
+                      interruptId: id,
+                      status: "resolved",
+                      payload: JSON.parse(result.content as string),
+                  }
+                : { interruptId: id, status: "cancelled" };
+        });
+        return super.runAgent({ resume, ...parameters }, ...rest);
     }
 
     /** Run the latest user turn, with the caller's context, retaining the transcript. */

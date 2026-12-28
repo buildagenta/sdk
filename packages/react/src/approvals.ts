@@ -2,15 +2,25 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { AbstractAgent } from "@ag-ui/client";
 import { useAgent, useCopilotKit } from "@copilotkit/react-core/v2";
 import { useCallback } from "react";
 
 import { useAgenta } from "./provider.js";
 
-// The call a run that wants to write pauses on, and the answers it waits for. Keep in
-// sync with a2anet-agent-run's `approvals.py`.
+// The call a run that wants to write pauses on, and the answers it waits for, which are ADK's
+// `ToolConfirmation`. Keep in sync with a2anet-agent-run's `approvals.py`.
 export const AGENTA_APPROVAL_TOOL_NAME = "adk_request_confirmation";
-export const AGENTA_APPROVAL_ANSWERS = ["Approve", "Approve all", "Reject"] as const;
+export const AGENTA_APPROVAL_ANSWERS = [
+    "Approve",
+    "Reject",
+    "Approve all for this session",
+] as const;
+const CONFIRMATIONS: Record<AgentaApprovalAnswer, object> = {
+    Approve: { confirmed: true },
+    Reject: { confirmed: false },
+    "Approve all for this session": { confirmed: true, payload: { approveAll: true } },
+};
 
 /** One of the three answers to a write approval. */
 export type AgentaApprovalAnswer = (typeof AGENTA_APPROVAL_ANSWERS)[number];
@@ -24,7 +34,7 @@ export interface AgentaWrite {
 /** A write approval's state, and how to answer it. */
 export interface AgentaApproval {
     writes: AgentaWrite[];
-    /** False once anything has answered it, or the person has sent another message. */
+    /** False once it's answered, or the person has sent another message. */
     waiting: boolean;
     answer: (answer: AgentaApprovalAnswer) => Promise<void>;
 }
@@ -52,40 +62,51 @@ function readWrites(args: unknown): AgentaWrite[] {
     return [{ tool: String(call.name), args: record(call.args) }];
 }
 
+/** The approvals the last run is waiting on that have no answer yet. */
+function unanswered(agent: AbstractAgent): string[] {
+    if (agent.isRunning) return [];
+    return agent.pendingInterrupts
+        .map(({ id }) => id)
+        .filter(
+            (id) =>
+                !agent.messages.some(
+                    (message) => message.role === "tool" && message.toolCallId === id,
+                ),
+        );
+}
+
 /**
  * Show and answer a write approval, from a renderer for {@link AGENTA_APPROVAL_TOOL_NAME}.
  *
- * When an agent wants to write in a live chat, its run pauses on that tool call until the
- * person answers. An answer is sent as their next message, the same word they could type,
- * and any other message rejects the writes. Pass it the call's id and arguments from a
- * renderer in CopilotKit's `renderToolCalls`.
+ * When an agent wants to write in a live chat, its run ends with an interrupt for that tool
+ * call. An answer resumes it, once every other approval from the same run is answered too,
+ * and a new message cancels the writes. Pass it the call's id and arguments from a renderer
+ * in CopilotKit's `renderToolCalls`.
  */
 export function useAgentaApproval(toolCallId: string, args: unknown): AgentaApproval {
     const { agent } = useAgent({ agentId: useAgenta().copilotKitProps.agent });
     const { copilotkit } = useCopilotKit();
 
-    const asked = agent.messages.findIndex(
-        (message) =>
-            message.role === "assistant" &&
-            message.toolCalls?.some((call) => call.id === toolCallId),
-    );
-    const waiting =
-        asked >= 0 &&
-        !agent.messages
-            .slice(asked + 1)
-            .some(
-                (message) =>
-                    message.role === "user" ||
-                    (message.role === "tool" && message.toolCallId === toolCallId),
-            );
-
     const answer = useCallback(
         async (word: AgentaApprovalAnswer): Promise<void> => {
-            agent.addMessage({ id: crypto.randomUUID(), role: "user", content: word });
-            await copilotkit.runAgent({ agent });
+            const answered =
+                word === "Approve all for this session" ? unanswered(agent) : [toolCallId];
+            for (const id of answered) {
+                agent.addMessage({
+                    id: crypto.randomUUID(),
+                    role: "tool",
+                    toolCallId: id,
+                    content: JSON.stringify(CONFIRMATIONS[word]),
+                });
+            }
+            if (unanswered(agent).length === 0) await copilotkit.runAgent({ agent });
         },
-        [agent, copilotkit],
+        [agent, copilotkit, toolCallId],
     );
 
-    return { writes: readWrites(args), waiting, answer };
+    return {
+        writes: readWrites(args),
+        waiting: unanswered(agent).includes(toolCallId),
+        answer,
+    };
 }
