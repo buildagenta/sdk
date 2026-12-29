@@ -28,10 +28,11 @@ const TOKEN_URL = "/api/token";
 /** The changes the agent is waiting on the user to approve, in place of its tool call. */
 function Approval({ toolCallId, args }: { toolCallId: string; args: unknown }): ReactElement {
     const { writes, answers, waiting, answer } = useAgentaApproval(toolCallId, args);
+    const noun = writes.some(({ action }) => action === "read") ? "action" : "change";
 
     return (
         <div className="approval">
-            <p>{writes.length === 1 ? "Approve this change?" : "Approve these changes?"}</p>
+            <p>{writes.length === 1 ? `Approve this ${noun}?` : `Approve these ${noun}s?`}</p>
             {writes.map((write, index) => (
                 <details key={`${index}-${write.tool}`}>
                     <summary>{write.summary}</summary>

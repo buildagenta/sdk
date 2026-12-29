@@ -27,7 +27,14 @@ const parameters = (tool: string, approveAll: boolean) => ({
     toolConfirmation: {
         hint: "Approve this change?",
         payload: {
-            writes: [{ tool, args: { title: "Fix login" }, summary: `Runs ${tool}.` }],
+            writes: [
+                {
+                    tool,
+                    action: "create",
+                    args: { title: "Fix login" },
+                    summary: `Runs ${tool}.`,
+                },
+            ],
             approveAll,
         },
     },
@@ -118,7 +125,12 @@ describe("useAgentaApproval", () => {
     test("shows the changes, and resumes once every approval is answered", async () => {
         const resumes = await ask();
         expect(approvals[0]?.writes).toEqual([
-            { tool: "create_issue", args: { title: "Fix login" }, summary: "Runs create_issue." },
+            {
+                tool: "create_issue",
+                action: "create",
+                args: { title: "Fix login" },
+                summary: "Runs create_issue.",
+            },
         ]);
         expect(approvals[0]?.answers).toEqual([
             "Approve",

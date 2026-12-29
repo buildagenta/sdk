@@ -21,11 +21,13 @@ const CONFIRMATIONS = {
 /** One of the answers to an approval. */
 export type AgentaApprovalAnswer = keyof typeof CONFIRMATIONS;
 
-/** One change the agent wants to make, exactly as it will run. */
+/** One call the agent wants to make, exactly as it will run. */
 export interface AgentaWrite {
     tool: string;
+    /** What the call does. An owner can make reads need approval too. */
+    action: "read" | "create" | "update" | "delete";
     args: Record<string, unknown>;
-    /** One sentence saying what the change does. */
+    /** One sentence saying what the call does. */
     summary: string;
 }
 
