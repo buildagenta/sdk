@@ -44,8 +44,14 @@ export interface AgentaAgentConfig extends HttpAgentConfig {
 }
 
 function trailingUserTurn(input: RunAgentInput): RunAgentInput {
-    const message = input.messages.findLast(({ role }) => role === "user");
-    return { ...input, messages: message ? [message] : [] };
+    const turn = input.messages.findLast(({ role }) => role === "user");
+    // The runtime records the answers, so a reopened thread shows how each approval ended.
+    const answered = new Set(input.resume?.map(({ interruptId }) => interruptId));
+    const messages = input.messages.filter(
+        (message) =>
+            message === turn || (message.role === "tool" && answered.has(message.toolCallId)),
+    );
+    return { ...input, messages };
 }
 
 function withContext(input: RunAgentInput, context: AgentaRunContext | undefined): RunAgentInput {
@@ -63,8 +69,8 @@ function hasIdentity(event: BaseEvent): event is BaseEvent & { threadId: string;
 /**
  * Direct AG-UI client for Agenta's durable run endpoints.
  *
- * The agent retains the complete local transcript while sending only the latest
- * user turn to the runtime, whose durable thread owns the prior history.
+ * The agent retains the complete local transcript while sending only the latest user turn,
+ * and any approvals it answers, to the runtime, whose durable thread owns the prior history.
  */
 export class AgentaAgent extends HttpAgent {
     private activeRun?: ActiveRun;
@@ -120,7 +126,7 @@ export class AgentaAgent extends HttpAgent {
         return super.runAgent({ resume, ...parameters }, ...rest);
     }
 
-    /** Run the latest user turn, with the caller's context, retaining the transcript. */
+    /** Run the latest user turn, with its answers and the caller's context, retaining the transcript. */
     override run(input: RunAgentInput): ReturnType<HttpAgent["run"]> {
         const stream: ActiveStream = { threadId: input.threadId, runId: input.runId };
         const activeRun = { threadId: input.threadId, runId: input.runId };

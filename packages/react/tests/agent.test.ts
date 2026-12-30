@@ -8,6 +8,7 @@ import {
     EventType,
     type HttpAgentFetchFn,
     type InputContent,
+    type Message,
     type RunAgentInput,
 } from "@ag-ui/client";
 import { lastValueFrom, toArray } from "rxjs";
@@ -95,6 +96,39 @@ describe("AgentaAgent", () => {
         expect(body.messages).toEqual([input.messages[2]]);
         expect(agent.messages).toEqual([]);
         expect(input.messages).toHaveLength(3);
+        subscription.unsubscribe();
+    });
+
+    test("sends the approvals a run answers, and no other tool result", () => {
+        const pending = pendingResponse();
+        const calls: FetchCall[] = [];
+        const agent = makeAgent((url, init) => {
+            calls.push({ url, init });
+            return Promise.resolve(pending.response);
+        });
+        const result = (id: string): Message => ({
+            id: `result-${id}`,
+            role: "tool",
+            toolCallId: id,
+            content: '{"confirmed":true}',
+        });
+
+        const subscription = agent
+            .run({
+                ...input,
+                messages: [...input.messages, result("search-1"), result("confirm-1")],
+                resume: [
+                    {
+                        interruptId: "confirm-1",
+                        status: "resolved",
+                        payload: { confirmed: true },
+                    },
+                ],
+            })
+            .subscribe({ error: () => {} });
+        const body = JSON.parse(String(calls[0].init.body)) as RunAgentInput;
+
+        expect(body.messages).toEqual([input.messages[2], result("confirm-1")]);
         subscription.unsubscribe();
     });
 
