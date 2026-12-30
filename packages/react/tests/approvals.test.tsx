@@ -164,6 +164,23 @@ describe("useAgentaApproval", () => {
         ]);
     });
 
+    test("takes only the first answer of a double click", async () => {
+        const resumes = await ask();
+        await act(async () => {
+            await Promise.all([
+                approvals[0]?.answer("Approve all for this session"),
+                approvals[0]?.answer("Reject"),
+            ]);
+        });
+        const approveAll = { confirmed: true, payload: { approveAll: true } };
+        expect(resumes.slice(1)).toEqual([
+            [
+                { interruptId: "confirm-1", status: "resolved", payload: approveAll },
+                { interruptId: "confirm-2", status: "resolved", payload: approveAll },
+            ],
+        ]);
+    });
+
     test("cancels the changes when the person sends a new message", async () => {
         const resumes = await ask();
 

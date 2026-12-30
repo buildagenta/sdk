@@ -73,6 +73,8 @@ export function useAgentaApproval(toolCallId: string, args: unknown): AgentaAppr
 
     const answer = useCallback(
         async (word: AgentaApprovalAnswer): Promise<void> => {
+            // A double click answers twice before the first answer renders.
+            if (!unanswered(agent).includes(toolCallId)) return;
             const answered = word === APPROVE_ALL ? unanswered(agent) : [toolCallId];
             for (const id of answered) {
                 agent.addMessage({
