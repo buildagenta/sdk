@@ -192,6 +192,45 @@ function Chat({ agentId, threadId }: { agentId: string; threadId: string }) {
 
 Call it again with the same value and a `rationale` to add what the user writes afterwards.
 
+## Approvals
+
+When the agent wants to make changes that need approval in a chat, such as creating a record
+or sending an email, its run ends with an AG-UI interrupt until the user answers "Approve",
+"Reject" or "Approve all for this session". A new message cancels the changes.
+`useAgentaApproval` reads the changes and sends the answer. The agent's owner can make reads
+need approval too, so each one's `action` says whether it's a "read", "create", "update" or
+"delete". `answers` leaves out "Approve all for this session" when every change needs approval
+every time. If an answer can't be sent, `waiting` stays true so the user can try again, and
+CopilotKit's `onError` gets the error. Render it in place of the agent's
+`AGENTA_APPROVAL_TOOL_NAME` tool call:
+
+```tsx
+import { AGENTA_APPROVAL_TOOL_NAME, useAgentaApproval } from "@buildagenta/react";
+
+function Approval({ toolCallId, args }: { toolCallId: string; args: unknown }) {
+    const { writes, answers, waiting, answer } = useAgentaApproval(toolCallId, args);
+
+    return (
+        <div>
+            {writes.map((write, index) => (
+                <p key={index}>{write.summary}</p>
+            ))}
+            {waiting &&
+                answers.map((word) => (
+                    <button key={word} type="button" onClick={() => void answer(word)}>
+                        {word}
+                    </button>
+                ))}
+        </div>
+    );
+}
+
+<CopilotKitProvider
+    {...copilotKitProps}
+    renderToolCalls={[{ name: AGENTA_APPROVAL_TOOL_NAME, render: Approval }]}
+/>;
+```
+
 ## Scheduled chats
 
 `useAgentaSchedules` lists and manages messages Agenta sends the agent on the user's

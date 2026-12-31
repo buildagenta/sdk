@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 export * from "./agent.js";
+export * from "./approvals.js";
 export * from "./artifacts.js";
 export * from "./feedback.js";
 export * from "./provider.js";

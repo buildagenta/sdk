@@ -11,17 +11,56 @@
  */
 
 import {
+    AGENTA_APPROVAL_TOOL_NAME,
     type AgentaCredentials,
     AgentaProvider,
     type AgentaRunContext,
     AgentaStatus,
     useAgenta,
+    useAgentaApproval,
 } from "@buildagenta/react";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
-import { type ReactNode, useCallback } from "react";
+import { type ReactElement, type ReactNode, useCallback } from "react";
 
 /** The `POST /api/token` endpoint from `server/agent-token.ts`. */
 const TOKEN_URL = "/api/token";
+
+/** The changes the agent is waiting on the user to approve, in place of its tool call. */
+function Approval({ toolCallId, args }: { toolCallId: string; args: unknown }): ReactElement {
+    const { writes, answers, waiting, answer } = useAgentaApproval(toolCallId, args);
+    const noun = writes.some(({ action }) => action === "read") ? "action" : "change";
+
+    return (
+        <div className="approval">
+            <p>{writes.length === 1 ? `Approve this ${noun}?` : `Approve these ${noun}s?`}</p>
+            {writes.map((write, index) => (
+                <details key={`${index}-${write.tool}`}>
+                    <summary>{write.summary}</summary>
+                    <pre>{`${write.tool} ${JSON.stringify(write.args, null, 2)}`}</pre>
+                </details>
+            ))}
+            {waiting && (
+                <div className="actions">
+                    {answers.map((word) => (
+                        <button
+                            key={word}
+                            type="button"
+                            onClick={() => {
+                                answer(word).catch((error: unknown) => {
+                                    console.error("[assistant]", error);
+                                });
+                            }}
+                        >
+                            {word}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+const RENDER_TOOL_CALLS = [{ name: AGENTA_APPROVAL_TOOL_NAME, render: Approval }];
 
 /**
  * Mounts CopilotKit once the SDK has a credential.
@@ -37,6 +76,7 @@ function AssistantConversation({ children }: { children: ReactNode }) {
     return (
         <CopilotKitProvider
             {...copilotKitProps}
+            renderToolCalls={RENDER_TOOL_CALLS}
             onError={({ error }) => {
                 console.error("[assistant]", error);
             }}
