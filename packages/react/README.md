@@ -200,7 +200,9 @@ or sending an email, its run ends with an AG-UI interrupt until the user answers
 `useAgentaApproval` reads the changes and sends the answer. The agent's owner can make reads
 need approval too, so each one's `action` says whether it's a "read", "create", "update" or
 "delete". `answers` leaves out "Approve all for this session" when every change needs approval
-every time. Render it in place of the agent's `AGENTA_APPROVAL_TOOL_NAME` tool call:
+every time. If an answer can't be sent, `waiting` stays true so the user can try again, and
+CopilotKit's `onError` gets the error. Render it in place of the agent's
+`AGENTA_APPROVAL_TOOL_NAME` tool call:
 
 ```tsx
 import { AGENTA_APPROVAL_TOOL_NAME, useAgentaApproval } from "@buildagenta/react";

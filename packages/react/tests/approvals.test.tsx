@@ -59,8 +59,11 @@ function CopilotBridge(): ReactNode {
     );
 }
 
-/** Mounts an agent whose first run ends waiting on two approvals, and returns each run's `resume`. */
-async function ask(): Promise<unknown[]> {
+/**
+ * Mounts an agent whose first run ends waiting on two approvals, and returns each run's `resume`.
+ * The first `failures` runs after it can't start.
+ */
+async function ask(failures = 0): Promise<unknown[]> {
     const resumes: unknown[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         if (String(input).endsWith("/info")) {
@@ -68,6 +71,9 @@ async function ask(): Promise<unknown[]> {
         }
         const { threadId, runId, resume } = JSON.parse(String(init?.body));
         resumes.push(resume);
+        if (resumes.length > 1 && resumes.length <= 1 + failures) {
+            return new Response("Service unavailable", { status: 503 });
+        }
         const interrupts = ["confirm-1", "confirm-2"].map((id) => ({
             id,
             reason: "confirmation",
@@ -179,6 +185,34 @@ describe("useAgentaApproval", () => {
                 { interruptId: "confirm-2", status: "resolved", payload: approveAll },
             ],
         ]);
+    });
+
+    test("lets the person answer again when an answer can't be sent", async () => {
+        const resumes = await ask(1);
+
+        await act(() => approvals[0]?.answer("Approve"));
+        await act(() => approvals[1]?.answer("Approve"));
+        expect(resumes).toHaveLength(2);
+        expect(waiting()).toEqual([false, true]);
+
+        await act(() => approvals[1]?.answer("Reject"));
+        expect(waiting()).toEqual([false, false]);
+        expect(resumes[2]).toEqual([
+            { interruptId: "confirm-1", status: "resolved", payload: { confirmed: true } },
+            { interruptId: "confirm-2", status: "resolved", payload: { confirmed: false } },
+        ]);
+    });
+
+    test("lets the person answer again when Approve all for this session can't be sent", async () => {
+        const resumes = await ask(1);
+
+        await act(() => approvals[0]?.answer("Approve all for this session"));
+        expect(resumes).toHaveLength(2);
+        expect(waiting()).toEqual([true, true]);
+
+        await act(() => approvals[0]?.answer("Approve all for this session"));
+        expect(waiting()).toEqual([false, false]);
+        expect(resumes[2]).toEqual(resumes[1]);
     });
 
     test("cancels the changes when the person sends a new message", async () => {

@@ -64,7 +64,8 @@ function unanswered(agent: AbstractAgent): string[] {
  *
  * When an agent wants to make changes that need approval in a live chat, its run ends with an
  * interrupt for that tool call. An answer resumes it, once every other approval from the same
- * run is answered too, and a new message cancels the changes. Pass it the call's id and
+ * run is answered too, and a new message cancels the changes. An answer that can't be sent leaves
+ * the approval waiting, so the person can try again. Pass it the call's id and
  * arguments from a renderer in CopilotKit's `renderToolCalls`.
  */
 export function useAgentaApproval(toolCallId: string, args: unknown): AgentaApproval {
@@ -84,7 +85,24 @@ export function useAgentaApproval(toolCallId: string, args: unknown): AgentaAppr
                     content: JSON.stringify(CONFIRMATIONS[word]),
                 });
             }
-            if (unanswered(agent).length === 0) await copilotkit.runAgent({ agent });
+            if (unanswered(agent).length > 0) return;
+
+            let received = false;
+            const { unsubscribe } = agent.subscribe({
+                onRunStartedEvent: () => {
+                    received = true;
+                },
+            });
+            await copilotkit.runAgent({ agent });
+            unsubscribe();
+            if (received) return;
+            // CopilotKit reports a run that couldn't start, but doesn't throw. The approval is
+            // still waiting, so take the answer back.
+            agent.setMessages(
+                agent.messages.filter(
+                    (message) => message.role !== "tool" || !answered.includes(message.toolCallId),
+                ),
+            );
         },
         [agent, copilotkit, toolCallId],
     );
